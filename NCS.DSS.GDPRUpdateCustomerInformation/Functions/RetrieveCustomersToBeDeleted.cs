@@ -15,7 +15,7 @@ namespace NCS.DSS.DataUtility.Functions
         private static int _numberOfFailures;
         private static string _financialYear;
 
-        private static readonly int[] TargetYears = { 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033 };
+        private static readonly int[] TargetYears = { 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033 };
 
         public RetrieveCustomersToBeDeleted(ILogger<RetrieveCustomersToBeDeleted> logger, ISqlDbService sqlDbService, IServiceBusService serviceBusService)
         {
@@ -29,28 +29,51 @@ namespace NCS.DSS.DataUtility.Functions
         public async Task Run([TimerTrigger("%GdprTimerSchedule%")] TimerInfo timer)
         {
             _logger.LogInformation($"Function '{nameof(RetrieveCustomersToBeDeleted)}' has been invoked");
-            var targetYearValue = Environment.GetEnvironmentVariable("TargetYear");
+            var targetYearValues = Environment.GetEnvironmentVariable("TargetYear")?
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(int.Parse)
+                .ToList() ?? new List<int>();
 
-            if(!int.TryParse(targetYearValue, out int targetYear))
+            if (targetYearValues.Count == 0)
             {
                 throw new InvalidOperationException("TargetYear environment variable is not set or is not a valid integer.");
-            }            
+            }           
+            
                 
-            if(!TargetYears.Contains(targetYear))
+            if(!targetYearValues.All(year => year >= 2025 && year <= 2033))
             {
                 _logger.LogInformation("Invalid target year provided. Valid target years are: {ValidTargetYears}", string.Join(", ", TargetYears));
                 return;
             }
 
-            _financialYear = GetFinancialYear(targetYear);
-
             try
             {
+                int targetYearIndex = 0;
+
+                List<Guid> customerIds = new List<Guid>();
+
+                int targetYear = 0;
+
+                while (targetYearIndex < targetYearValues.Count)
+                {
+                    targetYear = targetYearValues[targetYearIndex];
+
+                    _financialYear = GetFinancialYear(targetYear);
+
+                    customerIds = await _sqlDbService.RetrieveCustomerIdsAsync(targetYear);
+                    
+                    if(customerIds.Any())
+                    {                        
+                        break;
+                    }
+                    targetYearIndex++;
+                }
+
                 _logger.LogInformation("Retrieving customer IDs where the last interaction date was within the financial year '{FinancialYear}'", _financialYear);
 
-                List<Guid> customerIds = await _sqlDbService.RetrieveCustomerIdsAsync(targetYear);
+                
 
-                if (customerIds.Count == 0)
+                if (!customerIds.Any())
                 {
                     _logger.LogInformation("No records found for the financial year '{FinancialYear}'", _financialYear);
                     return;
