@@ -62,54 +62,53 @@ namespace NCS.DSS.DataUtility.Functions
 
                     customerIds = await _sqlDbService.RetrieveCustomerIdsAsync(targetYear);
                     
-                    if(customerIds.Any())
+                    if(!customerIds.Any())
                     {                        
-                        break;
+                        continue;
                     }
-                    targetYearIndex++;
-                }
 
-                _logger.LogInformation("Retrieving customer IDs where the last interaction date was within the financial year '{FinancialYear}'", _financialYear);
+                    _logger.LogInformation("Retrieving customer IDs where the last interaction date was within the financial year '{FinancialYear}'", _financialYear);
 
-                
-
-                if (!customerIds.Any())
-                {
-                    _logger.LogInformation("No records found for the financial year '{FinancialYear}'", _financialYear);
-                    return;
-                }
-
-                _logger.LogInformation("A total of '{CustomerIds}' customers have been identified for the financial year {FinancialYear} to have ttl assigned", customerIds.Count.ToString(), _financialYear);
-
-                _logger.LogInformation("Sending each customer ID onto a service bus queue for processing");
-
-                var options = new ParallelOptions()
-                {
-                    MaxDegreeOfParallelism = 5
-                };
-
-                IEnumerable<Guid> customerIdEnumerable = customerIds;
-                string queueName = Environment.GetEnvironmentVariable("GdprQueueName");
-
-                await Parallel.ForEachAsync(customerIdEnumerable, options, async (customerId, _) =>
-                {
-                    DeleteCustomerQueueMessage message = new DeleteCustomerQueueMessage
+                    if (!customerIds.Any())
                     {
-                        CustomerId = customerId,
-                        TargetYear = targetYear
+                        _logger.LogInformation("No records found for the financial year '{FinancialYear}'", _financialYear);
+                        return;
+                    }
+
+                    _logger.LogInformation("A total of '{CustomerIds}' customers have been identified for the financial year {FinancialYear} to have ttl assigned", customerIds.Count.ToString(), _financialYear);
+
+                    _logger.LogInformation("Sending each customer ID onto a service bus queue for processing");
+
+                    var options = new ParallelOptions()
+                    {
+                        MaxDegreeOfParallelism = 5
                     };
 
-                    try
+                    IEnumerable<Guid> customerIdEnumerable = customerIds;
+                    string queueName = Environment.GetEnvironmentVariable("GdprQueueName");
+
+                    await Parallel.ForEachAsync(customerIdEnumerable, options, async (customerId, _) =>
                     {
-                        await _serviceBusService.SendQueueMessageAsync(message, queueName);
-                        Interlocked.Increment(ref _numberOfSuccesses); // used for thread safety - https://jeremybytes.blogspot.com/2024/02/parallelforeachasync-and-exceptions.html
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "ERROR: Failed to send queue message in parallel. Exception: {exception}. Customer ID: {customerId}", ex.Message, customerId);
-                        Interlocked.Increment(ref _numberOfFailures);
-                    }
-                });
+                        DeleteCustomerQueueMessage message = new DeleteCustomerQueueMessage
+                        {
+                            CustomerId = customerId,
+                            TargetYear = targetYear
+                        };
+
+                        try
+                        {
+                            await _serviceBusService.SendQueueMessageAsync(message, queueName);
+                            Interlocked.Increment(ref _numberOfSuccesses); // used for thread safety - https://jeremybytes.blogspot.com/2024/02/parallelforeachasync-and-exceptions.html
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "ERROR: Failed to send queue message in parallel. Exception: {exception}. Customer ID: {customerId}", ex.Message, customerId);
+                            Interlocked.Increment(ref _numberOfFailures);
+                        }
+                    });
+
+                    targetYearIndex++;
+                }
 
                 _logger.LogInformation("Total number of queue messages SUCCESSFULLY sent: {NumberOfSuccesses}", _numberOfSuccesses);
                 _logger.LogInformation("Total number of queue messages FAILED to be sent: {NumberOfFailures}", _numberOfFailures);
