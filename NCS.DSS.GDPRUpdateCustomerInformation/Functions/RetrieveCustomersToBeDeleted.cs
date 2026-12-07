@@ -60,21 +60,25 @@ namespace NCS.DSS.DataUtility.Functions
 
                     _financialYear = GetFinancialYear(targetYear);
 
+                    _logger.LogInformation("Retrieving customer IDs where the last interaction date was within the financial year '{FinancialYear}'", _financialYear);
+
                     customerIds = await _sqlDbService.RetrieveCustomerIdsAsync(targetYear);
                     
                     if(!customerIds.Any())
-                    {                        
-                        continue;
-                    }
-
-                    _logger.LogInformation("Retrieving customer IDs where the last interaction date was within the financial year '{FinancialYear}'", _financialYear);
-
-                    if (!customerIds.Any())
                     {
                         _logger.LogInformation("No records found for the financial year '{FinancialYear}'", _financialYear);
-                        return;
+                        targetYearIndex++;
+                        if (targetYearIndex < targetYearValues.Count)
+                        {
+                            _logger.LogInformation("Moving to the next target year");
+                        }
+                        else
+                        {
+                            _logger.LogInformation("No more target years to process");
+                        };
+                        continue;
                     }
-
+                   
                     _logger.LogInformation("A total of '{CustomerIds}' customers have been identified for the financial year {FinancialYear} to have ttl assigned", customerIds.Count.ToString(), _financialYear);
 
                     _logger.LogInformation("Sending each customer ID onto a service bus queue for processing");
