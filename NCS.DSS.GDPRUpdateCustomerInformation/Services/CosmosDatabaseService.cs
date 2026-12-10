@@ -391,7 +391,12 @@ namespace NCS.DSS.DataUtility.Services
         {
             _logger.LogInformation($"Method '{nameof(DeleteCosmosDocumentAsync)}' (now setting TTL instead of deleting data) has been invoked");
 
-            using (ResponseMessage response = await cosmosDbContainer.PatchItemStreamAsync(documentId, PartitionKey.None, new[] { PatchOperation.Add("/ttl", ttl) }))
+            var options = new PatchItemRequestOptions
+            {
+                FilterPredicate = "NOT IS_DEFINED(c.ttl)" // Only apply the patch if the ttl property is not already set
+            };
+
+            using (ResponseMessage response = await cosmosDbContainer.PatchItemStreamAsync(documentId, PartitionKey.None, new[] { PatchOperation.Add("/ttl", ttl) }, options))
             {
                 _logger.LogInformation($"Status code returned was '{((int)response.StatusCode)} - {response.StatusCode}'");
 
