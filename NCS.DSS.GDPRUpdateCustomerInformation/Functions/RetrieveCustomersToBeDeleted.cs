@@ -13,6 +13,9 @@ namespace NCS.DSS.DataUtility.Functions
 
         private static int _numberOfSuccesses;
         private static int _numberOfFailures;
+        private static string _financialYear;
+
+        private static readonly int[] TargetYears = { 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033 };
 
         public RetrieveCustomersToBeDeleted(ILogger<RetrieveCustomersToBeDeleted> logger, ISqlDbService sqlDbService, IServiceBusService serviceBusService)
         {
@@ -26,48 +29,90 @@ namespace NCS.DSS.DataUtility.Functions
         public async Task Run([TimerTrigger("%GdprTimerSchedule%")] TimerInfo timer)
         {
             _logger.LogInformation($"Function '{nameof(RetrieveCustomersToBeDeleted)}' has been invoked");
+            var targetYearValues = Environment.GetEnvironmentVariable("TargetYear")?
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(int.Parse)
+                .ToList() ?? new List<int>();
+
+            if (targetYearValues.Count == 0)
+            {
+                throw new InvalidOperationException("TargetYear environment variable is not set or is not a valid integer.");
+            }           
+            
+                
+            if(!targetYearValues.All(year => year >= 2025 && year <= 2033))
+            {
+                _logger.LogInformation("Invalid target year provided. Valid target years are: {ValidTargetYears}", string.Join(", ", TargetYears));
+                return;
+            }
 
             try
             {
-                _logger.LogInformation("Retrieving list of customer IDs which require deletion");
-                List<Guid> customerIds = await _sqlDbService.RetrieveCustomerIdsAsync();
+                int targetYearIndex = 0;
 
-                if (customerIds.Count == 0)
+                List<Guid> customerIds = new List<Guid>();
+
+                int targetYear = 0;
+
+                while (targetYearIndex < targetYearValues.Count)
                 {
-                    _logger.LogInformation("No customers to be deleted (data is already GDPR compliant)");
-                    return;
-                }
+                    targetYear = targetYearValues[targetYearIndex];
 
-                _logger.LogInformation("A total of '{CustomerIds}' customers have been identified as requiring deletion", customerIds.Count.ToString());
+                    _financialYear = GetFinancialYear(targetYear);
 
-                _logger.LogInformation("Sending each customer ID onto a service bus queue for processing");
+                    _logger.LogInformation("Retrieving customer IDs where the last interaction date was within the financial year '{FinancialYear}'", _financialYear);
 
-                var options = new ParallelOptions()
-                {
-                    MaxDegreeOfParallelism = 5
-                };
-
-                IEnumerable<Guid> customerIdEnumerable = customerIds;
-                string queueName = Environment.GetEnvironmentVariable("GdprQueueName");
-
-                await Parallel.ForEachAsync(customerIdEnumerable, options, async (customerId, _) =>
-                {
-                    DeleteCustomerQueueMessage message = new DeleteCustomerQueueMessage
+                    customerIds = await _sqlDbService.RetrieveCustomerIdsAsync(targetYear);
+                    
+                    if(!customerIds.Any())
                     {
-                        CustomerId = customerId
+                        _logger.LogInformation("No records found for the financial year '{FinancialYear}'", _financialYear);
+                        targetYearIndex++;
+                        if (targetYearIndex < targetYearValues.Count)
+                        {
+                            _logger.LogInformation("Moving to the next target year");
+                        }
+                        else
+                        {
+                            _logger.LogInformation("No more target years to process");
+                        };
+                        continue;
+                    }
+                   
+                    _logger.LogInformation("A total of '{CustomerIds}' customers have been identified for the financial year {FinancialYear} to have ttl assigned", customerIds.Count.ToString(), _financialYear);
+
+                    _logger.LogInformation("Sending each customer ID onto a service bus queue for processing");
+
+                    var options = new ParallelOptions()
+                    {
+                        MaxDegreeOfParallelism = 5
                     };
 
-                    try
+                    IEnumerable<Guid> customerIdEnumerable = customerIds;
+                    string queueName = Environment.GetEnvironmentVariable("GdprQueueName");
+
+                    await Parallel.ForEachAsync(customerIdEnumerable, options, async (customerId, _) =>
                     {
-                        await _serviceBusService.SendQueueMessageAsync(message, queueName);
-                        Interlocked.Increment(ref _numberOfSuccesses); // used for thread safety - https://jeremybytes.blogspot.com/2024/02/parallelforeachasync-and-exceptions.html
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "ERROR: Failed to send queue message in parallel. Exception: {exception}. Customer ID: {customerId}", ex.Message, customerId);
-                        Interlocked.Increment(ref _numberOfFailures);
-                    }
-                });
+                        DeleteCustomerQueueMessage message = new DeleteCustomerQueueMessage
+                        {
+                            CustomerId = customerId,
+                            TargetYear = targetYear
+                        };
+
+                        try
+                        {
+                            await _serviceBusService.SendQueueMessageAsync(message, queueName);
+                            Interlocked.Increment(ref _numberOfSuccesses); // used for thread safety - https://jeremybytes.blogspot.com/2024/02/parallelforeachasync-and-exceptions.html
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "ERROR: Failed to send queue message in parallel. Exception: {exception}. Customer ID: {customerId}", ex.Message, customerId);
+                            Interlocked.Increment(ref _numberOfFailures);
+                        }
+                    });
+
+                    targetYearIndex++;
+                }
 
                 _logger.LogInformation("Total number of queue messages SUCCESSFULLY sent: {NumberOfSuccesses}", _numberOfSuccesses);
                 _logger.LogInformation("Total number of queue messages FAILED to be sent: {NumberOfFailures}", _numberOfFailures);
@@ -79,6 +124,15 @@ namespace NCS.DSS.DataUtility.Functions
             }
 
             _logger.LogInformation($"Function '{nameof(RetrieveCustomersToBeDeleted)}' has finished invocation");
+        }
+
+        private string GetFinancialYear(int targetYear)
+        {
+            if (targetYear > 0)
+            {
+                return $"{targetYear - 7}/{targetYear - 6}";
+            }
+            return "";
         }
     }
 }
