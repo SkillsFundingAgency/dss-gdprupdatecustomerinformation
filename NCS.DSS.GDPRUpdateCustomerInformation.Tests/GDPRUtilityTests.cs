@@ -40,7 +40,7 @@ namespace NCS.DSS.DataUtility.Tests
             A.CallTo(_mockedRetrievalFunctionLogger).Where(call =>
                 call.Method.Name == "Log"
                 && call.GetArgument<LogLevel>(0) == LogLevel.Information
-            ).MustHaveHappened(3, Times.Exactly);
+            ).MustHaveHappened(5, Times.Exactly);
         }
 
         [Fact]
