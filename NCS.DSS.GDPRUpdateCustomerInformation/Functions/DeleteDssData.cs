@@ -14,9 +14,6 @@ namespace NCS.DSS.DataUtility.Functions
         private readonly ICosmosDatabaseService _cosmosDatabaseService;
         private readonly ISqlDbService _sqlDbService;
 
-        
-        private static int _ttl;
-
         public DeleteDSSData(ILogger<DeleteDSSData> logger, ICosmosDatabaseService cosmosDatabaseService, ISqlDbService sqlDbService)
         {
             _logger = logger;
@@ -56,12 +53,9 @@ namespace NCS.DSS.DataUtility.Functions
         {
             DeleteCustomerQueueMessage queueBody = JsonConvert.DeserializeObject<DeleteCustomerQueueMessage>(bodyText);
 
-            if (_ttl == 0)
-            {
-                _ttl = CalculateTtl(queueBody.TargetYear);
-            }
+            int ttl = CalculateTtl(queueBody.TargetYear);
 
-            _logger.LogInformation("Customer with ID '{CustomerId}' will now be assigned a TTL of {TTL} seconds", queueBody.CustomerId, _ttl);
+            _logger.LogInformation("Customer with ID '{CustomerId}' will now be assigned a TTL of {TTL} seconds", queueBody.CustomerId, ttl);
 
             try
             {
@@ -69,21 +63,21 @@ namespace NCS.DSS.DataUtility.Functions
                 // This now adds a ttl to documents in dss containers instead of deleting them.
                 var purgeResults = new Dictionary<string, (bool success, int count)>
                 {
-                    ["dss-actionplans"] = await _cosmosDatabaseService.PurgeActionPlansForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-actions"] = await _cosmosDatabaseService.PurgeActionsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-addresses"] = await _cosmosDatabaseService.PurgeAddressesForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-contacts"] = await _cosmosDatabaseService.PurgeContactDetailsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-diversitydetails"] = await _cosmosDatabaseService.PurgeDiversityDetailsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-employmentprogressions"] = await _cosmosDatabaseService.PurgeEmploymentProgressionsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-goals"] = await _cosmosDatabaseService.PurgeGoalsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-interactions"] = await _cosmosDatabaseService.PurgeInteractionsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-learningprogressions"] = await _cosmosDatabaseService.PurgeLearningProgressionsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-outcomes"] = await _cosmosDatabaseService.PurgeOutcomesForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-sessions"] = await _cosmosDatabaseService.PurgeSessionsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-subscriptions"] = await _cosmosDatabaseService.PurgeSubscriptionsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-transfers"] = await _cosmosDatabaseService.PurgeTransfersForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-webchats"] = await _cosmosDatabaseService.PurgeWebchatsForCustomerAsync(queueBody.CustomerId, _ttl),
-                    ["dss-customers"] = await _cosmosDatabaseService.PurgeCustomerRecordAsync(queueBody.CustomerId, _ttl)
+                    ["dss-actionplans"] = await _cosmosDatabaseService.PurgeActionPlansForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-actions"] = await _cosmosDatabaseService.PurgeActionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-addresses"] = await _cosmosDatabaseService.PurgeAddressesForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-contacts"] = await _cosmosDatabaseService.PurgeContactDetailsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-diversitydetails"] = await _cosmosDatabaseService.PurgeDiversityDetailsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-employmentprogressions"] = await _cosmosDatabaseService.PurgeEmploymentProgressionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-goals"] = await _cosmosDatabaseService.PurgeGoalsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-interactions"] = await _cosmosDatabaseService.PurgeInteractionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-learningprogressions"] = await _cosmosDatabaseService.PurgeLearningProgressionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-outcomes"] = await _cosmosDatabaseService.PurgeOutcomesForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-sessions"] = await _cosmosDatabaseService.PurgeSessionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-subscriptions"] = await _cosmosDatabaseService.PurgeSubscriptionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-transfers"] = await _cosmosDatabaseService.PurgeTransfersForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-webchats"] = await _cosmosDatabaseService.PurgeWebchatsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-customers"] = await _cosmosDatabaseService.PurgeCustomerRecordAsync(queueBody.CustomerId, ttl)
                 };
 
                 var failedTables = purgeResults
