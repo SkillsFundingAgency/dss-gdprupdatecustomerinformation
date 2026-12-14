@@ -393,14 +393,14 @@ namespace NCS.DSS.DataUtility.Services
 
             var options = new PatchItemRequestOptions
             {
-                FilterPredicate = "NOT IS_DEFINED(c.ttl)" // Only apply the patch if the ttl property is not already set
+                FilterPredicate = "FROM c WHERE NOT IS_DEFINED(c.ttl)" // Only apply the patch if the ttl property is not already set
             };
 
             using (ResponseMessage response = await cosmosDbContainer.PatchItemStreamAsync(documentId, PartitionKey.None, new[] { PatchOperation.Add("/ttl", ttl) }, options))
             {
                 _logger.LogInformation($"Status code returned was '{((int)response.StatusCode)} - {response.StatusCode}'");
 
-                if (!response.IsSuccessStatusCode)
+                if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.PreconditionFailed)
                 {
                     _logger.LogWarning($"Document with ID '{documentId}' was not set a TTL in Cosmos DB");
                     return false;
