@@ -11,8 +11,6 @@ namespace NCS.DSS.DataUtility.Functions
         private readonly ISqlDbService _sqlDbService;
         private readonly IServiceBusService _serviceBusService;
 
-        private static int _numberOfSuccesses;
-        private static int _numberOfFailures;
         private static string _financialYear;
 
         private static readonly int[] TargetYears = { 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033 };
