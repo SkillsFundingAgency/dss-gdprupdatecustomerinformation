@@ -31,20 +31,20 @@ namespace NCS.DSS.DataUtility.Functions
             _logger.LogInformation($"Function '{nameof(DeleteDSSData)}' has been invoked");
 
             // convert queue message into usage object
-            var bodyText = Encoding.UTF8.GetString(message.Body);
+            var bodyText = Encoding.UTF8.GetString(message.Body);           
 
-            switch (bodyText)
-            {
-                case string customer when bodyText.ToLower().Contains("customerid"):
-                    await DeleteCustomerData(message, messageActions, bodyText);
-                    break;
-                case string adviserdetail when bodyText.ToLower().Contains("adviserdetailid"):
-                    await DeleteAdviserDetailData(message, messageActions, bodyText);
-                    break;
-                case string collection when bodyText.ToLower().Contains("collectionid"):
-                    await DeleteCollectionData(message, messageActions, bodyText);
-                    break;
-            }
+            //switch (bodyText)
+            //{
+            //    case string customer when bodyText.ToLower().Contains("customerid"):
+            await DeleteCustomerData(message, messageActions, bodyText);
+            //        break;
+            //    case string adviserdetail when bodyText.ToLower().Contains("adviserdetailid"):
+            //        await DeleteAdviserDetailData(message, messageActions, bodyText);
+            //        break;
+            //    case string collection when bodyText.ToLower().Contains("collectionid"):
+            //        await DeleteCollectionData(message, messageActions, bodyText);
+            //        break;
+            //}
 
             _logger.LogInformation($"Function '{nameof(DeleteDSSData)}' has finished invocation");
         }
@@ -53,28 +53,31 @@ namespace NCS.DSS.DataUtility.Functions
         {
             DeleteCustomerQueueMessage queueBody = JsonConvert.DeserializeObject<DeleteCustomerQueueMessage>(bodyText);
 
-            _logger.LogInformation("Customer with ID '{CustomerId}' will now be processed", queueBody.CustomerId);
+            int ttl = CalculateTtl(queueBody.TargetYear);
+
+            _logger.LogInformation("Customer with ID '{CustomerId}' will now be assigned a TTL of {TTL} seconds", queueBody.CustomerId, ttl);
 
             try
             {
                 // PHASE 1 - DELETE DATA FROM COSMOS DB
+                // This now adds a ttl to documents in dss containers instead of deleting them.
                 var purgeResults = new Dictionary<string, (bool success, int count)>
                 {
-                    ["dss-actionplans"] = await _cosmosDatabaseService.PurgeActionPlansForCustomerAsync(queueBody.CustomerId),
-                    ["dss-actions"] = await _cosmosDatabaseService.PurgeActionsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-addresses"] = await _cosmosDatabaseService.PurgeAddressesForCustomerAsync(queueBody.CustomerId),
-                    ["dss-contacts"] = await _cosmosDatabaseService.PurgeContactDetailsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-diversitydetails"] = await _cosmosDatabaseService.PurgeDiversityDetailsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-employmentprogressions"] = await _cosmosDatabaseService.PurgeEmploymentProgressionsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-goals"] = await _cosmosDatabaseService.PurgeGoalsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-interactions"] = await _cosmosDatabaseService.PurgeInteractionsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-learningprogressions"] = await _cosmosDatabaseService.PurgeLearningProgressionsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-outcomes"] = await _cosmosDatabaseService.PurgeOutcomesForCustomerAsync(queueBody.CustomerId),
-                    ["dss-sessions"] = await _cosmosDatabaseService.PurgeSessionsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-subscriptions"] = await _cosmosDatabaseService.PurgeSubscriptionsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-transfers"] = await _cosmosDatabaseService.PurgeTransfersForCustomerAsync(queueBody.CustomerId),
-                    ["dss-webchats"] = await _cosmosDatabaseService.PurgeWebchatsForCustomerAsync(queueBody.CustomerId),
-                    ["dss-customers"] = await _cosmosDatabaseService.PurgeCustomerRecordAsync(queueBody.CustomerId)
+                    ["dss-actionplans"] = await _cosmosDatabaseService.PurgeActionPlansForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-actions"] = await _cosmosDatabaseService.PurgeActionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-addresses"] = await _cosmosDatabaseService.PurgeAddressesForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-contacts"] = await _cosmosDatabaseService.PurgeContactDetailsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-diversitydetails"] = await _cosmosDatabaseService.PurgeDiversityDetailsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-employmentprogressions"] = await _cosmosDatabaseService.PurgeEmploymentProgressionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-goals"] = await _cosmosDatabaseService.PurgeGoalsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-interactions"] = await _cosmosDatabaseService.PurgeInteractionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-learningprogressions"] = await _cosmosDatabaseService.PurgeLearningProgressionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-outcomes"] = await _cosmosDatabaseService.PurgeOutcomesForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-sessions"] = await _cosmosDatabaseService.PurgeSessionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-subscriptions"] = await _cosmosDatabaseService.PurgeSubscriptionsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-transfers"] = await _cosmosDatabaseService.PurgeTransfersForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-webchats"] = await _cosmosDatabaseService.PurgeWebchatsForCustomerAsync(queueBody.CustomerId, ttl),
+                    ["dss-customers"] = await _cosmosDatabaseService.PurgeCustomerRecordAsync(queueBody.CustomerId, ttl)
                 };
 
                 var failedTables = purgeResults
@@ -89,9 +92,9 @@ namespace NCS.DSS.DataUtility.Functions
 
                 string successText = cosmosFailureHasOccurred ? "no" : "yes";
 
-                _logger.LogInformation(">> Cosmos DB purge outcome for customer '{CustomerId}' <<", queueBody.CustomerId);
+                _logger.LogInformation(">> Cosmos DB patch (add ttl) outcome for customer '{CustomerId}' <<", queueBody.CustomerId);
                 _logger.LogInformation("- Successfully processed? '{SuccessText}'", successText);
-                _logger.LogInformation(">> Documents deleted: '{TotalDocumentCount}' <<", totalDocumentCount);
+                _logger.LogInformation(">> Documents updated with TTL: '{TotalDocumentCount}' <<", totalDocumentCount);
 
                 // PHASE 2 - DELETE DATA FROM SQL DB
                 int recordCountSqlDbAllTables = await _sqlDbService.PurgeDataItemsForCustomerAsync(queueBody.CustomerId);
@@ -106,7 +109,7 @@ namespace NCS.DSS.DataUtility.Functions
                         "Processing failure identified - moving originating message to dead letter queue. Customer ID: {CustomerId}. Tables: {FailedTables}"
                         , queueBody.CustomerId, failedTablesMessage
                     );
-                    await messageActions.DeadLetterMessageAsync(message, null, "Cosmos DB purge has failed for table(s):" + failedTablesMessage);
+                    await messageActions.DeadLetterMessageAsync(message, null, "Cosmos DB patch (add ttl) has failed for table(s):" + failedTablesMessage);
                 }
                 else
                 {
@@ -134,6 +137,20 @@ namespace NCS.DSS.DataUtility.Functions
 
                 throw;
             }
+        }
+
+        private int CalculateTtl(int targetYear)
+        {
+            DateTime now = DateTime.UtcNow;
+            DateTime expiryDate = new DateTime(
+                targetYear, 4, 6, 0, 0, 0, DateTimeKind.Utc);
+
+            if (now >= expiryDate)
+            {
+                return 1;
+            }
+
+            return (int)Math.Ceiling((expiryDate - now).TotalSeconds);
         }
 
         public async Task DeleteAdviserDetailData(ServiceBusReceivedMessage message, ServiceBusMessageActions messageActions, string bodyText)
@@ -171,7 +188,7 @@ namespace NCS.DSS.DataUtility.Functions
                     await messageActions.CompleteMessageAsync(message);
                 }
             }
-            catch (Exception ex) 
+            catch (Exception ex)
             {
                 _logger.LogError(
                     ex
@@ -184,7 +201,7 @@ namespace NCS.DSS.DataUtility.Functions
 
 
                 throw;
-            }      
+            }
         }
 
         public async Task DeleteCollectionData(ServiceBusReceivedMessage message, ServiceBusMessageActions messageActions, string bodyText)
