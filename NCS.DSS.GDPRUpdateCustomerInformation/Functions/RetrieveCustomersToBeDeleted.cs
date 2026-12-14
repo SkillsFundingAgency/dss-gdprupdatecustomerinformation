@@ -91,6 +91,10 @@ namespace NCS.DSS.DataUtility.Functions
                     IEnumerable<Guid> customerIdEnumerable = customerIds;
                     string queueName = Environment.GetEnvironmentVariable("GdprQueueName");
 
+
+                    int _numberOfSuccesses = 0;
+                    int _numberOfFailures = 0;
+
                     await Parallel.ForEachAsync(customerIdEnumerable, options, async (customerId, _) =>
                     {
                         DeleteCustomerQueueMessage message = new DeleteCustomerQueueMessage
@@ -111,11 +115,11 @@ namespace NCS.DSS.DataUtility.Functions
                         }
                     });
 
+                    _logger.LogInformation("Total number of queue messages SUCCESSFULLY sent: {NumberOfSuccesses}", _numberOfSuccesses);
+                    _logger.LogInformation("Total number of queue messages FAILED to be sent: {NumberOfFailures}", _numberOfFailures);
+
                     targetYearIndex++;
                 }
-
-                _logger.LogInformation("Total number of queue messages SUCCESSFULLY sent: {NumberOfSuccesses}", _numberOfSuccesses);
-                _logger.LogInformation("Total number of queue messages FAILED to be sent: {NumberOfFailures}", _numberOfFailures);
             }
             catch (Exception ex)
             {
